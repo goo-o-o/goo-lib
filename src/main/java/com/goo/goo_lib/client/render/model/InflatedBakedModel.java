@@ -1,12 +1,14 @@
 package com.goo.goo_lib.client.render.model;
 
-import com.goo.goo_lib.util.VertexHelper;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemTransform;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.level.block.state.BlockState;
@@ -14,6 +16,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.model.BakedModelWrapper;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -23,6 +26,8 @@ import java.util.Map;
 
 @OnlyIn(Dist.CLIENT)
 public class InflatedBakedModel extends BakedModelWrapper<BakedModel> {
+    private static final float INF_DIST = 1.0E12F;
+
     private final float texelSize;
     private final Map<ItemDisplayContext, Float> contextScales;
     private final float defaultTexelSize;
@@ -30,7 +35,8 @@ public class InflatedBakedModel extends BakedModelWrapper<BakedModel> {
     // the model transform cache map
     private final Map<ItemDisplayContext, BakedModel> transformCache;
 
-    private static final int[][] FACE_STAMP_OFFSETS = new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
+    @Nullable
+    private List<BakedQuad> cachedHullQuads;
 
     public InflatedBakedModel(BakedModel originalModel, ContextScale... scales) {
         super(originalModel);
@@ -50,7 +56,13 @@ public class InflatedBakedModel extends BakedModelWrapper<BakedModel> {
         }
     }
 
-    private InflatedBakedModel(BakedModel originalModel, Map<ItemDisplayContext, Float> contextScales, float defaultTexelSize, float activeTexelSize, Map<ItemDisplayContext, BakedModel> transformCache) {
+    private InflatedBakedModel(
+            BakedModel originalModel,
+            Map<ItemDisplayContext, Float> contextScales,
+            float defaultTexelSize,
+            float activeTexelSize,
+            Map<ItemDisplayContext, BakedModel> transformCache
+    ) {
         super(originalModel);
         this.contextScales = contextScales;
         this.defaultTexelSize = defaultTexelSize;
@@ -102,174 +114,490 @@ public class InflatedBakedModel extends BakedModelWrapper<BakedModel> {
         return finalModel;
     }
 
-
-//    @Override
-//    public @NotNull List<BakedModel> getRenderPasses(@NotNull ItemStack itemStack, boolean fabulous) {
-//        return List.of(this, originalModel);
-//    }
-//
-//    @Override
-//    public @NotNull List<RenderType> getRenderTypes(@NotNull ItemStack itemStack, boolean fabulous) {
-//        float partialTick = Minecraft.getInstance().getTimer().getGameTimeDeltaTicks();
-//        return List.of(GLRenderTypes.getItemOutlineRenderType(ItemOutlineUtil.getColorComponents(itemStack, partialTick)));
-//
-//    }
-
     @Override
     public @NotNull List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource rand) {
         if (side != null) {
             return List.of();
-        } else {
-            List<BakedQuad> originalQuads = this.originalModel.getQuads(state, null, rand);
-            List<BakedQuad> result = new ArrayList<>();
+        }
+        if (this.cachedHullQuads == null) {
+            this.cachedHullQuads = buildVoxelHullQuads(state, rand);
+        }
+        return this.cachedHullQuads;
+    }
 
-            for (BakedQuad quad : originalQuads) {
-                if (isFaceQuad(quad)) {
-                    result.addAll(this.stampFaceQuad(quad));
-                } else {
-                    result.addAll(this.stampEdgeQuad(quad));
+    private List<BakedQuad> buildVoxelHullQuads(BlockState state, RandomSource rand) {
+        if (this.texelSize <= 0.0F) {
+            return List.of();
+        }
+
+        List<BakedQuad> originalQuads = new ArrayList<>(this.originalModel.getQuads(state, null, rand));
+        for (Direction dir : Direction.values()) {
+            originalQuads.addAll(this.originalModel.getQuads(state, dir, rand));
+        }
+        if (originalQuads.isEmpty()) {
+            return List.of();
+        }
+
+        // 1. Compute AABB over all vertices
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        for (BakedQuad quad : originalQuads) {
+            int[] v = quad.getVertices();
+            for (int i = 0; i < 4; i++) {
+                int base = i * 8;
+                float x = Float.intBitsToFloat(v[base]);
+                float y = Float.intBitsToFloat(v[base + 1]);
+                float z = Float.intBitsToFloat(v[base + 2]);
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (z < minZ) minZ = z;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+                if (z > maxZ) maxZ = z;
+            }
+        }
+
+        // 2. Choose adaptive voxel cell size by volume budget (target 1/64 = 4 sub-voxels per texel)
+        float cellSize = 1.0F / 64.0F;
+        float pad = this.texelSize + cellSize * 2.0F;
+        float extX = (maxX - minX) + 2.0F * pad;
+        float extY = (maxY - minY) + 2.0F * pad;
+        float extZ = (maxZ - minZ) + 2.0F * pad;
+
+        while ((extX / cellSize) * (extY / cellSize) * (extZ / cellSize) > 262_144.0F
+                || extX / cellSize > 128.0F
+                || extY / cellSize > 128.0F
+                || extZ / cellSize > 128.0F) {
+            cellSize *= 1.25F;
+            pad = this.texelSize + cellSize * 2.0F;
+            extX = (maxX - minX) + 2.0F * pad;
+            extY = (maxY - minY) + 2.0F * pad;
+            extZ = (maxZ - minZ) + 2.0F * pad;
+        }
+
+        // Snap origin to exact multiples of cellSize so voxel faces align symmetrically
+        float ox = (float) Math.floor((minX - pad) / cellSize) * cellSize;
+        float oy = (float) Math.floor((minY - pad) / cellSize) * cellSize;
+        float oz = (float) Math.floor((minZ - pad) / cellSize) * cellSize;
+
+        int nx = Math.max(4, Mth.ceil((maxX + pad - ox) / cellSize));
+        int ny = Math.max(4, Mth.ceil((maxY + pad - oy) / cellSize));
+        int nz = Math.max(4, Mth.ceil((maxZ + pad - oz) / cellSize));
+        int totalCells = nx * ny * nz;
+
+        // 3. Rasterize original quads (with sprite alpha test) into voxel grid
+        boolean[] solid = new boolean[totalCells];
+        TextureAtlasSprite hullSprite = null;
+        float opaqueU = 0.0F;
+        float opaqueV = 0.0F;
+        boolean foundOpaqueUv = false;
+
+        Vector3f[] pos = new Vector3f[4];
+        float[] uArr = new float[4];
+        float[] vArr = new float[4];
+
+        for (BakedQuad quad : originalQuads) {
+            int[] verts = quad.getVertices();
+            for (int i = 0; i < 4; i++) {
+                int base = i * 8;
+                pos[i] = new Vector3f(
+                        Float.intBitsToFloat(verts[base]),
+                        Float.intBitsToFloat(verts[base + 1]),
+                        Float.intBitsToFloat(verts[base + 2])
+                );
+                uArr[i] = Float.intBitsToFloat(verts[base + 4]);
+                vArr[i] = Float.intBitsToFloat(verts[base + 5]);
+            }
+
+            TextureAtlasSprite sprite = quad.getSprite();
+            for (int tri = 0; tri < 2; tri++) {
+                int i0 = 0;
+                int i1 = tri == 0 ? 1 : 2;
+                int i2 = tri == 0 ? 2 : 3;
+
+                float d01 = pos[i0].distance(pos[i1]);
+                float d12 = pos[i1].distance(pos[i2]);
+                float d20 = pos[i2].distance(pos[i0]);
+                float maxEdge = Math.max(d01, Math.max(d12, d20));
+                int steps = Math.min(192, Math.max(1, Mth.ceil(maxEdge / (cellSize * 0.5F))));
+
+                for (int si = 0; si < steps; si++) {
+                    for (int sj = 0; sj < steps - si; sj++) {
+                        // Lower-left sub-triangle centroid (strictly interior: w0, w1, w2 > 0)
+                        float w1 = (si + (1.0F / 3.0F)) / steps;
+                        float w2 = (sj + (1.0F / 3.0F)) / steps;
+                        float w0 = 1.0F - w1 - w2;
+                        if (sampleTrianglePoint(
+                                pos, uArr, vArr, i0, i1, i2, w0, w1, w2,
+                                sprite, ox, oy, oz, cellSize, nx, ny, nz, solid
+                        )) {
+                            if (!foundOpaqueUv && sprite != null) {
+                                hullSprite = sprite;
+                                opaqueU = w0 * uArr[i0] + w1 * uArr[i1] + w2 * uArr[i2];
+                                opaqueV = w0 * vArr[i0] + w1 * vArr[i1] + w2 * vArr[i2];
+                                foundOpaqueUv = true;
+                            }
+                        }
+
+                        // Upper-right sub-triangle centroid (strictly interior)
+                        if (si + sj + 1 < steps) {
+                            w1 = (si + (2.0F / 3.0F)) / steps;
+                            w2 = (sj + (2.0F / 3.0F)) / steps;
+                            w0 = 1.0F - w1 - w2;
+                            if (sampleTrianglePoint(
+                                    pos, uArr, vArr, i0, i1, i2, w0, w1, w2,
+                                    sprite, ox, oy, oz, cellSize, nx, ny, nz, solid
+                            )) {
+                                if (!foundOpaqueUv && sprite != null) {
+                                    hullSprite = sprite;
+                                    opaqueU = w0 * uArr[i0] + w1 * uArr[i1] + w2 * uArr[i2];
+                                    opaqueV = w0 * vArr[i0] + w1 * vArr[i1] + w2 * vArr[i2];
+                                    foundOpaqueUv = true;
+                                }
+                            }
+                        }
+                    }
                 }
             }
-
-            return result;
         }
+
+        if (!foundOpaqueUv) {
+            BakedQuad first = originalQuads.get(0);
+            hullSprite = first.getSprite();
+            if (hullSprite != null) {
+                opaqueU = (hullSprite.getU0() + hullSprite.getU1()) * 0.5F;
+                opaqueV = (hullSprite.getV0() + hullSprite.getV1()) * 0.5F;
+            }
+        }
+
+        // 4. Exact 3D Squared Euclidean Distance Transform (separable 1D passes)
+        float[] distSq = new float[totalCells];
+        for (int i = 0; i < totalCells; i++) {
+            distSq[i] = solid[i] ? 0.0F : INF_DIST;
+        }
+
+        int maxDim = Math.max(nx, Math.max(ny, nz));
+        float[] fBuf = new float[maxDim];
+        float[] dOut = new float[maxDim];
+        int[] vBuf = new int[maxDim];
+        float[] zBuf = new float[maxDim + 1];
+
+        // Pass along X
+        for (int z = 0; z < nz; z++) {
+            for (int y = 0; y < ny; y++) {
+                int rowBase = nx * (y + ny * z);
+                for (int x = 0; x < nx; x++) {
+                    fBuf[x] = distSq[rowBase + x];
+                }
+                edt1D(fBuf, dOut, vBuf, zBuf, nx);
+                for (int x = 0; x < nx; x++) {
+                    distSq[rowBase + x] = dOut[x];
+                }
+            }
+        }
+
+        // Pass along Y
+        for (int z = 0; z < nz; z++) {
+            for (int x = 0; x < nx; x++) {
+                int colBase = x + nx * ny * z;
+                for (int y = 0; y < ny; y++) {
+                    fBuf[y] = distSq[colBase + nx * y];
+                }
+                edt1D(fBuf, dOut, vBuf, zBuf, ny);
+                for (int y = 0; y < ny; y++) {
+                    distSq[colBase + nx * y] = dOut[y];
+                }
+            }
+        }
+
+        // Pass along Z
+        for (int y = 0; y < ny; y++) {
+            for (int x = 0; x < nx; x++) {
+                int zBase = x + nx * y;
+                int stride = nx * ny;
+                for (int z = 0; z < nz; z++) {
+                    fBuf[z] = distSq[zBase + stride * z];
+                }
+                edt1D(fBuf, dOut, vBuf, zBuf, nz);
+                for (int z = 0; z < nz; z++) {
+                    distSq[zBase + stride * z] = dOut[z];
+                }
+            }
+        }
+
+        float rVoxels = this.texelSize / cellSize;
+        float rSq = rVoxels * rVoxels;
+        boolean[] dilated = new boolean[totalCells];
+        for (int i = 0; i < totalCells; i++) {
+            dilated[i] = distSq[i] <= rSq;
+        }
+
+        // 5. Exterior BFS flood-fill from (0, 0, 0) to eliminate interior cavities
+        boolean[] exterior = new boolean[totalCells];
+        int[] queue = new int[totalCells];
+        int head = 0;
+        int tail = 0;
+        if (!dilated[0]) {
+            exterior[0] = true;
+            queue[tail++] = 0;
+        }
+        int strideZ = nx * ny;
+        while (head < tail) {
+            int cur = queue[head++];
+            int cz = cur / strideZ;
+            int rem = cur - cz * strideZ;
+            int cy = rem / nx;
+            int cx = rem - cy * nx;
+
+            if (cx > 0) {
+                int nIdx = cur - 1;
+                if (!dilated[nIdx] && !exterior[nIdx]) { exterior[nIdx] = true; queue[tail++] = nIdx; }
+            }
+            if (cx + 1 < nx) {
+                int nIdx = cur + 1;
+                if (!dilated[nIdx] && !exterior[nIdx]) { exterior[nIdx] = true; queue[tail++] = nIdx; }
+            }
+            if (cy > 0) {
+                int nIdx = cur - nx;
+                if (!dilated[nIdx] && !exterior[nIdx]) { exterior[nIdx] = true; queue[tail++] = nIdx; }
+            }
+            if (cy + 1 < ny) {
+                int nIdx = cur + nx;
+                if (!dilated[nIdx] && !exterior[nIdx]) { exterior[nIdx] = true; queue[tail++] = nIdx; }
+            }
+            if (cz > 0) {
+                int nIdx = cur - strideZ;
+                if (!dilated[nIdx] && !exterior[nIdx]) { exterior[nIdx] = true; queue[tail++] = nIdx; }
+            }
+            if (cz + 1 < nz) {
+                int nIdx = cur + strideZ;
+                if (!dilated[nIdx] && !exterior[nIdx]) { exterior[nIdx] = true; queue[tail++] = nIdx; }
+            }
+        }
+
+        // 6. 3D Greedy Meshing of outer boundary faces with strictly inverted winding
+        int[] dims = {nx, ny, nz};
+        float[] origins = {ox, oy, oz};
+        List<BakedQuad> hullQuads = new ArrayList<>();
+
+        for (Direction dir : Direction.values()) {
+            int dAxis = dir.getAxis().ordinal(); // 0=X, 1=Y, 2=Z
+            int uAxis = (dAxis + 1) % 3;
+            int vAxis = (dAxis + 2) % 3;
+            int step = dir.getAxisDirection().getStep(); // +1 or -1
+
+            int nD = dims[dAxis];
+            int nU = dims[uAxis];
+            int nV = dims[vAxis];
+            boolean[] mask = new boolean[nU * nV];
+
+            for (int s = 0; s < nD; s++) {
+                int neighborS = s + step;
+                boolean neighborInBounds = neighborS >= 0 && neighborS < nD;
+                boolean anyFace = false;
+
+                for (int v = 0; v < nV; v++) {
+                    for (int u = 0; u < nU; u++) {
+                        int idx = gridIndex(dAxis, uAxis, vAxis, s, u, v, nx, strideZ);
+                        boolean isSolid = !exterior[idx];
+                        boolean neighborEmpty = !neighborInBounds
+                                || exterior[gridIndex(dAxis, uAxis, vAxis, neighborS, u, v, nx, strideZ)];
+                        boolean emit = isSolid && neighborEmpty;
+                        mask[u + v * nU] = emit;
+                        if (emit) anyFace = true;
+                    }
+                }
+                if (!anyFace) continue;
+
+                float planeCoord = origins[dAxis] + (s + (step > 0 ? 1 : 0)) * cellSize;
+
+                for (int v0 = 0; v0 < nV; v0++) {
+                    for (int u0 = 0; u0 < nU; u0++) {
+                        if (!mask[u0 + v0 * nU]) continue;
+
+                        int w = 1;
+                        while (u0 + w < nU && mask[(u0 + w) + v0 * nU]) {
+                            w++;
+                        }
+
+                        int h = 1;
+                        outerHeight:
+                        while (v0 + h < nV) {
+                            for (int k = 0; k < w; k++) {
+                                if (!mask[(u0 + k) + (v0 + h) * nU]) {
+                                    break outerHeight;
+                                }
+                            }
+                            h++;
+                        }
+
+                        for (int dv = 0; dv < h; dv++) {
+                            for (int du = 0; du < w; du++) {
+                                mask[(u0 + du) + (v0 + dv) * nU] = false;
+                            }
+                        }
+
+                        float uMin = origins[uAxis] + u0 * cellSize;
+                        float uMax = origins[uAxis] + (u0 + w) * cellSize;
+                        float vMin = origins[vAxis] + v0 * cellSize;
+                        float vMax = origins[vAxis] + (v0 + h) * cellSize;
+
+                        hullQuads.add(buildInvertedGreedyQuad(
+                                dAxis, uAxis, vAxis, planeCoord,
+                                uMin, uMax, vMin, vMax,
+                                dir, hullSprite, opaqueU, opaqueV
+                        ));
+                    }
+                }
+            }
+        }
+
+        return hullQuads;
     }
 
-    private List<BakedQuad> stampFaceQuad(BakedQuad quad) {
-        int[] v = quad.getVertices();
-        Vector3f[] pos = new Vector3f[4];
-
-        for (int i = 0; i < 4; ++i) {
-            pos[i] = readPos(v, i);
+    private static boolean sampleTrianglePoint(
+            Vector3f[] pos, float[] uArr, float[] vArr,
+            int i0, int i1, int i2, float w0, float w1, float w2,
+            @Nullable TextureAtlasSprite sprite,
+            float ox, float oy, float oz, float cellSize,
+            int nx, int ny, int nz, boolean[] solid
+    ) {
+        if (sprite != null) {
+            float su = w0 * uArr[i0] + w1 * uArr[i1] + w2 * uArr[i2];
+            float sv = w0 * vArr[i0] + w1 * vArr[i1] + w2 * vArr[i2];
+            SpriteContents contents = sprite.contents();
+            float du = sprite.getU1() - sprite.getU0();
+            float dv = sprite.getV1() - sprite.getV0();
+            int sw = contents.width();
+            int sh = contents.height();
+            int px = Math.abs(du) > 1.0E-7F
+                    ? Mth.clamp((int) (((su - sprite.getU0()) / du) * sw), 0, sw - 1)
+                    : 0;
+            int py = Math.abs(dv) > 1.0E-7F
+                    ? Mth.clamp((int) (((sv - sprite.getV0()) / dv) * sh), 0, sh - 1)
+                    : 0;
+            if (contents.isTransparent(0, px, py)) {
+                return false;
+            }
         }
 
-        Vector3f edgeU = (new Vector3f(pos[1])).sub(pos[0]);
-        Vector3f edgeV = (new Vector3f(pos[3])).sub(pos[0]);
-        if (!(edgeU.lengthSquared() < 1.0E-12F) && !(edgeV.lengthSquared() < 1.0E-12F)) {
-            Vector3f dirU = (new Vector3f(edgeU)).normalize();
-            Vector3f dirV = (new Vector3f(edgeV)).normalize();
-            Vector3f normal = unpackNormal(v[7]);
-            if (normal.lengthSquared() < 1.0E-6F) {
-                normal = computeFaceNormal(v);
-            }
+        float sx = w0 * pos[i0].x() + w1 * pos[i1].x() + w2 * pos[i2].x();
+        float sy = w0 * pos[i0].y() + w1 * pos[i1].y() + w2 * pos[i2].y();
+        float sz = w0 * pos[i0].z() + w1 * pos[i1].z() + w2 * pos[i2].z();
 
-            Vector3f normalPush = (new Vector3f(normal)).mul(this.texelSize);
-            List<BakedQuad> stamps = new ArrayList<>(FACE_STAMP_OFFSETS.length);
-
-            for (int[] signs : FACE_STAMP_OFFSETS) {
-                Vector3f offset = (new Vector3f(dirU))
-                        .mul(signs[0] * this.texelSize)
-                        .add((new Vector3f(dirV)).mul(signs[1] * this.texelSize))
-                        .add(normalPush);
-                stamps.add(this.translateAndFlip(quad, v, offset));
-            }
-
-            return stamps;
-        } else {
-            return List.of(this.translateAndFlip(quad, v, new Vector3f()));
-        }
+        int gx = Mth.clamp((int) Math.floor((sx - ox) / cellSize), 1, nx - 2);
+        int gy = Mth.clamp((int) Math.floor((sy - oy) / cellSize), 1, ny - 2);
+        int gz = Mth.clamp((int) Math.floor((sz - oz) / cellSize), 1, nz - 2);
+        solid[gx + nx * (gy + ny * gz)] = true;
+        return true;
     }
 
-    private List<BakedQuad> stampEdgeQuad(BakedQuad quad) {
-        int[] v = quad.getVertices();
-        Vector3f[] pos = new Vector3f[4];
-
-        for (int i = 0; i < 4; ++i) {
-            pos[i] = readPos(v, i);
-        }
-
-        Vector3f edgeU = (new Vector3f(pos[1])).sub(pos[0]);
-        Vector3f edgeV = (new Vector3f(pos[3])).sub(pos[0]);
-        if (!(edgeU.lengthSquared() < 1.0E-6F) && !(edgeV.lengthSquared() < 1.0E-6F)) {
-            Vector3f normal = unpackNormal(v[7]);
-            if (normal.lengthSquared() < 1.0E-6F) {
-                normal = computeFaceNormal(v);
-            }
-
-            boolean uIsDepth = edgeU.lengthSquared() < edgeV.lengthSquared();
-            Vector3f dirDepth = uIsDepth ? (new Vector3f(edgeU)).normalize() : (new Vector3f(edgeV)).normalize();
-            Vector3f dirRun = uIsDepth ? (new Vector3f(edgeV)).normalize() : (new Vector3f(edgeU)).normalize();
-            Vector3f center = new Vector3f();
-
-            for (Vector3f p : pos) {
-                center.add(p);
-            }
-
-            center.mul(0.25F);
-            float avgTexel = (this.texelSize + this.texelSize) * 0.5F;
-            float halfDepth = (uIsDepth ? edgeU.length() : edgeV.length()) * 0.5F;
-            float scale = (halfDepth + avgTexel) / halfDepth;
-            List<BakedQuad> result = new ArrayList<>(3);
-            result.add(this.createInflatedQuad(quad, v, pos, center, dirDepth, normal, scale, new Vector3f()));
-            result.add(this.createInflatedQuad(quad, v, pos, center, dirDepth, normal, scale, (new Vector3f(dirRun)).mul(this.texelSize)));
-            result.add(this.createInflatedQuad(quad, v, pos, center, dirDepth, normal, scale, (new Vector3f(dirRun)).mul(-this.texelSize)));
-            return result;
-        } else {
-            return List.of(this.translateAndFlip(quad, v, new Vector3f()));
-        }
+    private static int gridIndex(int dAxis, int uAxis, int vAxis, int d, int u, int v, int nx, int strideZ) {
+        int x = 0, y = 0, z = 0;
+        if (dAxis == 0) x = d; else if (dAxis == 1) y = d; else z = d;
+        if (uAxis == 0) x = u; else if (uAxis == 1) y = u; else z = u;
+        if (vAxis == 0) x = v; else if (vAxis == 1) y = v; else z = v;
+        return x + y * nx + z * strideZ;
     }
 
-    private BakedQuad createInflatedQuad(BakedQuad quad, int[] v, Vector3f[] pos, Vector3f center, Vector3f dirDepth, Vector3f normal, float scale, Vector3f runOffset) {
-        int[] out = v.clone();
+    private static BakedQuad buildInvertedGreedyQuad(
+            int dAxis, int uAxis, int vAxis,
+            float dCoord, float uMin, float uMax, float vMin, float vMax,
+            Direction outwardDir, TextureAtlasSprite sprite, float uTex, float vTex
+    ) {
+        Vector3f[] corners = new Vector3f[4];
+        corners[0] = makeAxisVec(dAxis, uAxis, vAxis, dCoord, uMin, vMin);
+        corners[1] = makeAxisVec(dAxis, uAxis, vAxis, dCoord, uMax, vMin);
+        corners[2] = makeAxisVec(dAxis, uAxis, vAxis, dCoord, uMax, vMax);
+        corners[3] = makeAxisVec(dAxis, uAxis, vAxis, dCoord, uMin, vMax);
 
-        for (int i = 0; i < 4; ++i) {
+        // Enforce strictly inverted winding: (c1 - c0) x (c2 - c0) must point OPPOSITE outwardDir
+        Vector3f e1 = new Vector3f(corners[1]).sub(corners[0]);
+        Vector3f e2 = new Vector3f(corners[2]).sub(corners[0]);
+        Vector3f cross = e1.cross(e2);
+        float dot = cross.dot(outwardDir.getStepX(), outwardDir.getStepY(), outwardDir.getStepZ());
+        if (dot > 0.0F) {
+            Vector3f tmp = corners[0];
+            corners[0] = corners[3];
+            corners[3] = tmp;
+            tmp = corners[1];
+            corners[1] = corners[2];
+            corners[2] = tmp;
+        }
+
+        Direction inwardDir = outwardDir.getOpposite();
+        int packedNormal = packNormal(inwardDir.getStepX(), inwardDir.getStepY(), inwardDir.getStepZ());
+        int[] data = new int[32];
+        int uBits = Float.floatToRawIntBits(uTex);
+        int vBits = Float.floatToRawIntBits(vTex);
+
+        for (int i = 0; i < 4; i++) {
             int base = i * 8;
-            Vector3f rel = (new Vector3f(pos[i])).sub(center);
-            float depthComponent = rel.dot(dirDepth);
-            Vector3f nonDepthComponent = (new Vector3f(rel)).fma(-depthComponent, dirDepth);
-            Vector3f newPos = (new Vector3f(center)).add(nonDepthComponent).fma(depthComponent * scale, dirDepth).fma(this.texelSize, normal).add(runOffset);
-            out[base] = Float.floatToRawIntBits(newPos.x());
-            out[base + 1] = Float.floatToRawIntBits(newPos.y());
-            out[base + 2] = Float.floatToRawIntBits(newPos.z());
+            data[base] = Float.floatToRawIntBits(corners[i].x());
+            data[base + 1] = Float.floatToRawIntBits(corners[i].y());
+            data[base + 2] = Float.floatToRawIntBits(corners[i].z());
+            data[base + 3] = 0xFFFFFFFF;
+            data[base + 4] = uBits;
+            data[base + 5] = vBits;
+            data[base + 6] = 0;
+            data[base + 7] = packedNormal;
         }
 
-        return this.finishFlippedQuad(quad, out);
+        return new BakedQuad(data, -1, inwardDir, sprite, false);
     }
 
-    private BakedQuad translateAndFlip(BakedQuad source, int[] original, Vector3f offset) {
-        int[] v = original.clone();
-
-        for (int i = 0; i < 4; ++i) {
-            int base = i * 8;
-            v[base] = Float.floatToRawIntBits(Float.intBitsToFloat(v[base]) + offset.x());
-            v[base + 1] = Float.floatToRawIntBits(Float.intBitsToFloat(v[base + 1]) + offset.y());
-            v[base + 2] = Float.floatToRawIntBits(Float.intBitsToFloat(v[base + 2]) + offset.z());
-        }
-
-        return this.finishFlippedQuad(source, v);
-    }
-
-    private BakedQuad finishFlippedQuad(BakedQuad source, int[] v) {
-        int[] flipped = VertexHelper.flip(v);
-        return new BakedQuad(flipped, source.getTintIndex(), source.getDirection().getOpposite(), source.getSprite(), source.isShade());
-    }
-
-    private static boolean isFaceQuad(BakedQuad quad) {
-        Direction dir = quad.getDirection();
-        return dir == Direction.NORTH || dir == Direction.SOUTH;
-    }
-
-    private static Vector3f unpackNormal(int packed) {
-        float x = (float) ((byte) (packed & 255)) / 127.0F;
-        float y = (float) ((byte) (packed >> 8 & 255)) / 127.0F;
-        float z = (float) ((byte) (packed >> 16 & 255)) / 127.0F;
+    private static Vector3f makeAxisVec(int dAxis, int uAxis, int vAxis, float d, float u, float v) {
+        float x = 0.0F, y = 0.0F, z = 0.0F;
+        if (dAxis == 0) x = d; else if (dAxis == 1) y = d; else z = d;
+        if (uAxis == 0) x = u; else if (uAxis == 1) y = u; else z = u;
+        if (vAxis == 0) x = v; else if (vAxis == 1) y = v; else z = v;
         return new Vector3f(x, y, z);
     }
 
-    private static Vector3f computeFaceNormal(int[] v) {
-        Vector3f p0 = readPos(v, 0);
-        Vector3f p1 = readPos(v, 1);
-        Vector3f p2 = readPos(v, 2);
-        Vector3f e1 = (new Vector3f(p1)).sub(p0);
-        Vector3f e2 = (new Vector3f(p2)).sub(p0);
-        return e1.cross(e2).normalize();
+    private static int packNormal(float nx, float ny, float nz) {
+        int bx = ((byte) Mth.clamp((int) (nx * 127.0F), -128, 127)) & 0xFF;
+        int by = ((byte) Mth.clamp((int) (ny * 127.0F), -128, 127)) & 0xFF;
+        int bz = ((byte) Mth.clamp((int) (nz * 127.0F), -128, 127)) & 0xFF;
+        return bx | (by << 8) | (bz << 16);
     }
 
-    private static Vector3f readPos(int[] v, int vertexIndex) {
-        int base = vertexIndex * 8;
-        return new Vector3f(Float.intBitsToFloat(v[base]), Float.intBitsToFloat(v[base + 1]), Float.intBitsToFloat(v[base + 2]));
+    /**
+     * Exact 1D squared Euclidean distance transform (Felzenszwalb &amp; Huttenlocher).
+     */
+    private static void edt1D(float[] f, float[] d, int[] v, float[] z, int n) {
+        int k = 0;
+        v[0] = 0;
+        z[0] = Float.NEGATIVE_INFINITY;
+        z[1] = Float.POSITIVE_INFINITY;
+
+        for (int q = 1; q < n; q++) {
+            float s;
+            while (true) {
+                int r = v[k];
+                float fq = f[q];
+                float fr = f[r];
+                s = ((fq + q * (float) q) - (fr + r * (float) r)) / (2.0F * (q - r));
+                if (s > z[k]) {
+                    break;
+                }
+                k--;
+            }
+            k++;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = Float.POSITIVE_INFINITY;
+        }
+
+        k = 0;
+        for (int q = 0; q < n; q++) {
+            while (z[k + 1] < q) {
+                k++;
+            }
+            float dx = q - v[k];
+            d[q] = dx * dx + f[v[k]];
+        }
     }
 
-    public  record ContextScale(ItemDisplayContext context, float texelSize) {
+    public record ContextScale(ItemDisplayContext context, float texelSize) {
     }
 }

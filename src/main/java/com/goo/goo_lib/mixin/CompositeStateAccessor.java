@@ -9,4 +9,37 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface CompositeStateAccessor {
     @Accessor("textureState")
     RenderStateShard.EmptyTextureStateShard getTextureState();
+
+    @Accessor("shaderState")
+    RenderStateShard.ShaderStateShard getShaderState();
+
+    @Accessor("transparencyState")
+    RenderStateShard.TransparencyStateShard getTransparencyState();
+
+    @Accessor("depthTestState")
+    RenderStateShard.DepthTestStateShard getDepthTestState();
+
+    @Accessor("cullState")
+    RenderStateShard.CullStateShard getCullState();
+
+    @Accessor("lightmapState")
+    RenderStateShard.LightmapStateShard getLightmapState();
+
+    @Accessor("overlayState")
+    RenderStateShard.OverlayStateShard getOverlayState();
+
+    @Accessor("layeringState")
+    RenderStateShard.LayeringStateShard getLayeringState();
+
+    @Accessor("outputState")
+    RenderStateShard.OutputStateShard getOutputState();
+
+    @Accessor("texturingState")
+    RenderStateShard.TexturingStateShard getTexturingState();
+
+    @Accessor("writeMaskState")
+    RenderStateShard.WriteMaskStateShard getWriteMaskState();
+
+    @Accessor("lineState")
+    RenderStateShard.LineStateShard getLineState();
 }

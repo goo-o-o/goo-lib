@@ -1,6 +1,8 @@
 package com.goo.goo_lib.mixin;
 
 
+import com.goo.goo_lib.client.shader.runtime.RenderContext;
+import com.goo.goo_lib.client.shader.runtime.ShaderManager;
 import com.goo.goo_lib.common.registry.GLAttributes;
 import com.goo.goo_lib.util.ItemOutlineUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -34,6 +36,30 @@ public class ItemInHandRendererMixin {
     private boolean smooth_shouldOverride = false;
     @Unique
     private float smooth_mockValue = 0.0F;
+
+    @Inject(
+            method = "renderHandsWithItems",
+            at = @At("HEAD")
+    )
+    private void beginFirstPersonWorldShaders(
+            float partialTicks, PoseStack poseStack, MultiBufferSource.BufferSource buffer, LocalPlayer playerEntity, int combinedLight, CallbackInfo ci
+    ) {
+        RenderContext.beginWorld();
+    }
+
+    @Inject(
+            method = "renderHandsWithItems",
+            at = @At("RETURN")
+    )
+    private void flushFirstPersonWorldShaders(
+            float partialTicks, PoseStack poseStack, MultiBufferSource.BufferSource buffer, LocalPlayer playerEntity, int combinedLight, CallbackInfo ci
+    ) {
+        try {
+            ShaderManager.flushAndProcessFirstPerson();
+        } finally {
+            RenderContext.endWorld();
+        }
+    }
 
     @Inject(
             method = "renderItem",

@@ -39,6 +39,7 @@ public class TextEffects {
     public static final Supplier<EffectType<Unit>> FOGGY_TYPE = register("foggy", FoggyEffect::new);
     public static final Supplier<EffectType<FireEffect.Config>> FIRE_TYPE = register("fire", FireEffect::new);
     public static final Supplier<EffectType<Unit>> GLITCH_TYPE = register("glitch", GlitchEffect::new);
+    public static final Supplier<EffectType<LightningEffect.Config>> LIGHTNING_TYPE = register("lightning", LightningEffect::new);
 
     public static void init(IEventBus modBus) {
         // NeoForge passes a consumer configuring a builder; we catch it and do nothing to keep default settings

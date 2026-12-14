@@ -1,6 +1,8 @@
 package com.goo.goo_lib.client.text.effect;
 
-import com.goo.goo_lib.client.registry.GLRenderTypes;
+import com.goo.goo_lib.client.shader.builtin.Shaders;
+import com.goo.goo_lib.client.shader.runtime.RenderContext;
+import com.goo.goo_lib.client.shader.runtime.ShaderRenderers;
 import com.goo.goo_lib.client.text.GlyphVertexData;
 import com.goo.goo_lib.client.text.effect.base.OverlayEffect;
 import com.mojang.serialization.Codec;
@@ -18,7 +20,7 @@ public class BloomEffect implements TextEffect<Float>, OverlayEffect<Float> {
 
     @Override
     public RenderType getOverlayRenderType(RenderType sourceType, Float intensity) {
-        return GLRenderTypes.getTextBloom(sourceType);
+        return ShaderRenderers.getTextBloomRenderType(sourceType, RenderContext.currentSpace());
     }
 
     @Override
@@ -28,7 +30,7 @@ public class BloomEffect implements TextEffect<Float>, OverlayEffect<Float> {
 
 
     public void prepareWaveUniforms(SmoothWaveEffect.Config activeWaveConfig) {
-        ShaderInstance instance = GLRenderTypes.InternalShaders.TEXT_BLOOM.getInstance();
+        ShaderInstance instance = Shaders.TEXT_BLOOM.getInstance();
         if (instance != null) {
             if (activeWaveConfig != null) {
                 instance.safeGetUniform("Speed").set(activeWaveConfig.speed());

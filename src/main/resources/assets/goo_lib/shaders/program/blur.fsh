@@ -12,24 +12,40 @@ uniform float Radius;
 out vec4 fragColor;
 
 void main() {
-    vec3 blurredColor = vec3(0.0);
-    float totalStrength = 0.0;
-    float blendedAlpha = 0.0;
-    float rad = Radius;
+    float rad = max(1.0, Radius);
+    vec2 stepVec = oneTexel * BlurDir;
 
-    for(float r = -rad; r <= rad; r += 1.0) {
-        vec4 sampleValue = texture(DiffuseSampler, texCoord + oneTexel * r * BlurDir);
+    // Center tap
+    vec4 center = texture(DiffuseSampler, texCoord);
+    vec3 blurredColor = center.rgb * center.a;
+    float alphaWeightSum = center.a;
+    float blendedAlpha = center.a;
+    float totalWeight = 1.0;
 
-        // Standard Gaussian color weight
-        float strength = 1.0 - abs(r / rad);
-        totalStrength += strength;
-        blurredColor += sampleValue.rgb * strength;
+    // Bilinear-offset sampling halves texture fetches while keeping smooth Gaussian falloff
+    for (float r = 1.0; r <= rad; r += 2.0) {
+        float w1 = max(0.0, 1.0 - r / (rad + 1.0));
+        float w2 = max(0.0, 1.0 - (r + 1.0) / (rad + 1.0));
+        float pairWeight = w1 + w2;
+        if (pairWeight <= 0.0) continue;
 
-        // Cumulative Alpha: If ANY sampled neighborhood pixel has opacity,
-        // accumulate it heavily so the glow spreads wide.
-        blendedAlpha += sampleValue.a * strength;
+        float offset = r + (w2 / pairWeight);
+        vec2 delta = stepVec * offset;
+
+        vec4 sPos = texture(DiffuseSampler, texCoord + delta);
+        vec4 sNeg = texture(DiffuseSampler, texCoord - delta);
+
+        // Weight RGB by sample alpha so empty (0,0,0,0) background pixels never cause a black halo
+        float aPos = sPos.a * pairWeight;
+        float aNeg = sNeg.a * pairWeight;
+
+        blurredColor += sPos.rgb * aPos + sNeg.rgb * aNeg;
+        alphaWeightSum += aPos + aNeg;
+        blendedAlpha += aPos + aNeg;
+        totalWeight += 2.0 * pairWeight;
     }
 
-    // Normalize color against weight, and clamp alpha smoothly between 0.0 and 1.0
-    fragColor = vec4(blurredColor / totalStrength, min(blendedAlpha, 1.0));
+    vec3 outRgb = alphaWeightSum > 1e-5 ? (blurredColor / alphaWeightSum) : vec3(0.0);
+    float outAlpha = clamp(blendedAlpha / totalWeight, 0.0, 1.0);
+    fragColor = vec4(outRgb, outAlpha);
 }

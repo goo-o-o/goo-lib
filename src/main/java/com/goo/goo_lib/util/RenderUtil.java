@@ -99,10 +99,10 @@ public class RenderUtil {
         Matrix4f matrix4f = guiGraphics.pose().last().pose();
         VertexConsumer vertexconsumer = guiGraphics.bufferSource().getBuffer(renderType);
 
-        vertexconsumer.addVertex(matrix4f, x1, y1, z).setColor(red, green, blue, alpha);
-        vertexconsumer.addVertex(matrix4f, x1, y2, z).setColor(red, green, blue, alpha);
-        vertexconsumer.addVertex(matrix4f, x2, y2, z).setColor(red, green, blue, alpha);
-        vertexconsumer.addVertex(matrix4f, x2, y1, z).setColor(red, green, blue, alpha);
+        vertexconsumer.addVertex(matrix4f, x1, y1, z).setColor(red, green, blue, alpha).setUv(0, 0);
+        vertexconsumer.addVertex(matrix4f, x1, y2, z).setColor(red, green, blue, alpha).setUv(0, 0);
+        vertexconsumer.addVertex(matrix4f, x2, y2, z).setColor(red, green, blue, alpha).setUv(0, 0);
+        vertexconsumer.addVertex(matrix4f, x2, y1, z).setColor(red, green, blue, alpha).setUv(0, 0);
     }
 
     /**
@@ -116,16 +116,7 @@ public class RenderUtil {
         float minV = sprite.getV0();
         float maxV = sprite.getV1();
 
-        RenderSystem.setShaderTexture(0, sprite.atlasLocation());
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-
-        Matrix4f matrix = graphics.pose().last().pose();
-        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        buffer.addVertex(matrix, left, bottom, z).setUv(minU, maxV).setColor(r, g, b, a);
-        buffer.addVertex(matrix, right, bottom, z).setUv(maxU, maxV).setColor(r, g, b, a);
-        buffer.addVertex(matrix, right, top, z).setUv(maxU, minV).setColor(r, g, b, a);
-        buffer.addVertex(matrix, left, top, z).setUv(minU, minV).setColor(r, g, b, a);
-        BufferUploader.drawWithShader(buffer.buildOrThrow());
+        innerBlit(graphics, sprite.atlasLocation(), left, right, top, bottom, z, minU, maxU, minV, maxV, r, g, b, a);
     }
 
 
@@ -245,21 +236,26 @@ public class RenderUtil {
      * {@link GuiGraphics#innerBlit(ResourceLocation, int, int, int, int, int, float, float, float, float)} with float support
      */
     public static void innerBlit(GuiGraphics gui, ResourceLocation atlasLocation, float x1, float x2, float y1, float y2, float blitOffset, float minU, float maxU, float minV, float maxV) {
-        RenderSystem.setShaderTexture(0, atlasLocation);
-        RenderSystem.setShader(GameRenderer::getPositionTexShader);
-        Matrix4f matrix4f = gui.pose().last().pose();
-        BufferBuilder bufferbuilder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        bufferbuilder.addVertex(matrix4f, x1, y1, blitOffset).setUv(minU, minV);
-        bufferbuilder.addVertex(matrix4f, x1, y2, blitOffset).setUv(minU, maxV);
-        bufferbuilder.addVertex(matrix4f, x2, y2, blitOffset).setUv(maxU, maxV);
-        bufferbuilder.addVertex(matrix4f, x2, y1, blitOffset).setUv(maxU, minV);
-        BufferUploader.drawWithShader(bufferbuilder.buildOrThrow());
+        innerBlit(gui, atlasLocation, x1, x2, y1, y2, blitOffset, minU, maxU, minV, maxV, 1.0F, 1.0F, 1.0F, 1.0F);
     }
 
     /**
      * {@link GuiGraphics#innerBlit(ResourceLocation, int, int, int, int, int, float, float, float, float, float, float, float, float)} with float support
      */
     public static void innerBlit(GuiGraphics gui, ResourceLocation atlasLocation, float x1, float x2, float y1, float y2, float blitOffset, float minU, float maxU, float minV, float maxV, float red, float green, float blue, float alpha) {
+        com.goo.goo_lib.client.shader.api.ShaderEffect activeEffect = com.goo.goo_lib.client.shader.runtime.RenderContext.getActiveGuiEffect();
+        if (activeEffect != null) {
+            int argb = net.minecraft.util.FastColor.ARGB32.colorFromFloat(alpha, red, green, blue);
+            if (activeEffect.getMode() == com.goo.goo_lib.client.shader.api.ShaderEffect.RenderMode.OVERLAY) {
+                drawRawInnerBlit(gui, atlasLocation, x1, x2, y1, y2, blitOffset, minU, maxU, minV, maxV, red, green, blue, alpha);
+            }
+            com.goo.goo_lib.client.shader.runtime.ShaderRenderers.blitGuiQuad(gui, activeEffect, atlasLocation, x1, y1, x2, y2, blitOffset, minU, minV, maxU, maxV, argb);
+            return;
+        }
+        drawRawInnerBlit(gui, atlasLocation, x1, x2, y1, y2, blitOffset, minU, maxU, minV, maxV, red, green, blue, alpha);
+    }
+
+    private static void drawRawInnerBlit(GuiGraphics gui, ResourceLocation atlasLocation, float x1, float x2, float y1, float y2, float blitOffset, float minU, float maxU, float minV, float maxV, float red, float green, float blue, float alpha) {
         RenderSystem.setShaderTexture(0, atlasLocation);
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         RenderSystem.enableBlend();

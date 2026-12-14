@@ -1,0 +1,27 @@
+{
+  "targets": [
+    "frozen",
+    "final"
+  ],
+  "passes": [
+    {
+      "name": "goo_lib:impact_frame",
+      "intarget": "minecraft:main",
+      "outtarget": "final",
+      "auxtargets": [
+        {
+          "name": "FrozenSampler",
+          "id": "frozen"
+        },
+        {
+          "name": "DepthSampler",
+          "id": "minecraft:main:depth"
+        },
+        {
+          "name": "FrozenDepthSampler",
+          "id": "frozen:depth"
+        }
+      ]
+    }
+  ]
+}

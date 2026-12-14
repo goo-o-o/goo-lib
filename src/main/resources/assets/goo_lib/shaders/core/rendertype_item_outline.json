@@ -4,7 +4,7 @@
     "srcrgb": "one",
     "dstrgb": "zero"
   },
-  "vertex": "goo_lib:rendertype_item_outline",
+  "vertex": "goo_lib:rendertype_universal",
   "fragment": "goo_lib:rendertype_item_outline",
   "attributes": ["Position", "Color", "UV0"],
   "samplers": [{ "name": "Sampler0" }],

@@ -1,7 +1,8 @@
 package com.goo.goo_lib.mixin;
 
-import com.goo.goo_lib.client.registry.GLRenderTypes;
 import com.goo.goo_lib.client.render.GlyphVertexConsumer;
+import com.goo.goo_lib.client.shader.runtime.RenderContext;
+import com.goo.goo_lib.client.shader.runtime.ShaderManager;
 import com.goo.goo_lib.client.text.GlyphVertexData;
 import com.goo.goo_lib.client.text.StyleEffectContainer;
 import com.goo.goo_lib.client.text.effect.TextEffect;
@@ -113,9 +114,12 @@ public abstract class BakedGlyphMixin {
 
         // overlay
         if (proxy.overlayPasses != null) {
+            var textBufferSource = RenderContext.isRenderingWorld()
+                    ? ShaderManager.WORLD_TEXT_EFFECT_BUFFER
+                    : ShaderManager.GUI_TEXT_EFFECT_BUFFER;
             for (GlyphVertexConsumer.OverlayPass pass : proxy.overlayPasses) {
                 RenderType overlayType = pass.renderType();
-                VertexConsumer overlayBuffer = GLRenderTypes.TEXT_EFFECT_BUFFER.getBuffer(overlayType);
+                VertexConsumer overlayBuffer = textBufferSource.getBuffer(overlayType);
 
                 GlyphVertexData overlayData = vertexData.copy();
                 pass.effect().modifyOverlayVertexData(overlayData, pass.config());

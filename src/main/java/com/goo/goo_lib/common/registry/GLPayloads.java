@@ -4,6 +4,8 @@ import com.goo.goo_lib.client.ClientPayloadHandler;
 import com.goo.goo_lib.common.GooLib;
 import com.goo.goo_lib.common.ServerPayloadHandler;
 import com.goo.goo_lib.common.network.clientbound.DisplayItemActivationPayload;
+import com.goo.goo_lib.common.network.clientbound.ImpactFramePayload;
+import com.goo.goo_lib.common.network.clientbound.LightningPayload;
 import com.goo.goo_lib.common.network.clientbound.ResetEnvironmentColorPayload;
 import com.goo.goo_lib.common.network.clientbound.ScreenShakePayload;
 import com.goo.goo_lib.common.network.clientbound.SetEnvironmentColorPayload;
@@ -26,6 +28,16 @@ public class GLPayloads {
         registrar.playToClient(
                 ScreenShakePayload.TYPE,
                 ScreenShakePayload.STREAM_CODEC,
+                ClientPayloadHandler::handle
+        );
+        registrar.playToClient(
+                ImpactFramePayload.TYPE,
+                ImpactFramePayload.STREAM_CODEC,
+                ClientPayloadHandler::handle
+        );
+        registrar.playToClient(
+                LightningPayload.TYPE,
+                LightningPayload.STREAM_CODEC,
                 ClientPayloadHandler::handle
         );
         registrar.playToClient(

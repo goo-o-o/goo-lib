@@ -1,6 +1,7 @@
 package com.goo.goo_lib.client.text.effect;
 
 import com.goo.goo_lib.client.registry.GLRenderTypes;
+import com.goo.goo_lib.client.shader.builtin.Shaders;
 import com.goo.goo_lib.client.text.effect.base.OverlayEffect;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
@@ -34,7 +35,7 @@ public class SmoothWaveEffect implements TextEffect<SmoothWaveEffect.Config>, Ov
 
     @Override
     public RenderType modifyOriginalRenderType(RenderType sourceType, Config config) {
-        ShaderInstance instance = GLRenderTypes.InternalShaders.TEXT_SMOOTH_WAVE.getInstance();
+        ShaderInstance instance = Shaders.TEXT_SMOOTH_WAVE.getInstance();
         if (instance != null) {
             instance.safeGetUniform("Speed").set(config.speed());
             instance.safeGetUniform("Amplitude").set(config.amplitude());

@@ -20,41 +20,60 @@ public record TrailParticleOption(
         Float minVertexDistance,
         Float width,
         boolean smoothInterpolation,
-        boolean bloom
+        boolean bloom,
+        float bloomIntensity
 ) implements ParticleOptions {
     public TrailParticleOption {
         if (minVertexDistance == null) minVertexDistance = 0.1F;
         if (width == null) width = 0.15F;
+        if (bloom && bloomIntensity <= 0.0F) bloomIntensity = 0.35F;
+        bloomIntensity = Math.clamp(bloomIntensity, 0.0F, 1.0F);
     }
+
+    public TrailParticleOption(
+            ParticleType<?> particleType,
+            Integer entityId,
+            Float minVertexDistance,
+            Float width,
+            boolean smoothInterpolation,
+            boolean bloom
+    ) {
+        this(particleType, entityId, minVertexDistance, width, smoothInterpolation, bloom, bloom ? 0.35F : 0.0F);
+    }
+
     public static MapCodec<TrailParticleOption> codec() {
         return RecordCodecBuilder.mapCodec(instance -> instance.group(
                 BuiltInRegistries.PARTICLE_TYPE.byNameCodec().fieldOf("particleType").forGetter(TrailParticleOption::particleType),
                 Codec.INT.optionalFieldOf("entityId").forGetter(options -> Optional.ofNullable(options.entityId())),
                 Codec.FLOAT.optionalFieldOf("minVertexDistance", 0.1F).forGetter(TrailParticleOption::minVertexDistance),
                 Codec.FLOAT.optionalFieldOf("width", 0.15F).forGetter(TrailParticleOption::width),
-                Codec.BOOL.fieldOf("smoothInterpolation").forGetter(TrailParticleOption::smoothInterpolation),
-                Codec.BOOL.optionalFieldOf("bloom", false).forGetter(TrailParticleOption::bloom)
-        ).apply(instance, (type, entityIdOpt, minVertexDistance, width, smooth, bloom) ->
-                new TrailParticleOption(type, entityIdOpt.orElse(null), minVertexDistance, width, smooth, bloom)));
+                Codec.BOOL.optionalFieldOf("smoothInterpolation", true).forGetter(TrailParticleOption::smoothInterpolation),
+                Codec.BOOL.optionalFieldOf("bloom", false).forGetter(TrailParticleOption::bloom),
+                Codec.FLOAT.optionalFieldOf("bloomIntensity", 0.35F).forGetter(TrailParticleOption::bloomIntensity)
+        ).apply(instance, (type, entityIdOpt, minVertexDistance, width, smooth, bloom, bloomIntensity) ->
+                new TrailParticleOption(type, entityIdOpt.orElse(null), minVertexDistance, width, smooth, bloom, bloom ? bloomIntensity : 0.0F)));
     }
 
     public static StreamCodec<RegistryFriendlyByteBuf, TrailParticleOption> streamCodec() {
-        return StreamCodec.composite(
-                ByteBufCodecs.registry(Registries.PARTICLE_TYPE), TrailParticleOption::particleType,
-                ByteBufCodecs.optional(ByteBufCodecs.VAR_INT), options -> Optional.ofNullable(options.entityId()),
-                ByteBufCodecs.optional(ByteBufCodecs.FLOAT), options -> Optional.ofNullable(options.minVertexDistance()),
-                ByteBufCodecs.optional(ByteBufCodecs.FLOAT), options -> Optional.ofNullable(options.width()),
-                ByteBufCodecs.BOOL, TrailParticleOption::smoothInterpolation,
-                ByteBufCodecs.BOOL, TrailParticleOption::bloom,
-                (type, entityIdOpt, minVertexDistOpt, widthOpt, smooth, bloom) ->
-                        new TrailParticleOption(
-                                type,
-                                entityIdOpt.orElse(null),
-                                minVertexDistOpt.orElse(0.1F),
-                                widthOpt.orElse(0.15F),
-                                smooth,
-                                bloom
-                        )
+        return StreamCodec.of(
+                (buf, opt) -> {
+                    ByteBufCodecs.registry(Registries.PARTICLE_TYPE).encode(buf, opt.particleType());
+                    ByteBufCodecs.optional(ByteBufCodecs.VAR_INT).encode(buf, Optional.ofNullable(opt.entityId()));
+                    buf.writeFloat(opt.minVertexDistance());
+                    buf.writeFloat(opt.width());
+                    buf.writeBoolean(opt.smoothInterpolation());
+                    buf.writeBoolean(opt.bloom());
+                    buf.writeFloat(opt.bloomIntensity());
+                },
+                buf -> new TrailParticleOption(
+                        ByteBufCodecs.registry(Registries.PARTICLE_TYPE).decode(buf),
+                        ByteBufCodecs.optional(ByteBufCodecs.VAR_INT).decode(buf).orElse(null),
+                        buf.readFloat(),
+                        buf.readFloat(),
+                        buf.readBoolean(),
+                        buf.readBoolean(),
+                        buf.readFloat()
+                )
         );
     }
 

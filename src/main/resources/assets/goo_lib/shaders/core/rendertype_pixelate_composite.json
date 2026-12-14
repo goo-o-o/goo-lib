@@ -8,5 +8,6 @@
     { "name": "MainDepthSampler" }
   ],
   "uniforms": [
+    { "name": "PixelSize", "type": "float", "count": 1, "values": [10.0] }
   ]
 }

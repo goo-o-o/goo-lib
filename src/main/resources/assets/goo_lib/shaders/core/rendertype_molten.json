@@ -4,7 +4,7 @@
     "srcrgb": "srcalpha",
     "dstrgb": "1-srcalpha"
   },
-  "vertex": "goo_lib:rendertype_molten",
+  "vertex": "goo_lib:rendertype_universal",
   "fragment": "goo_lib:rendertype_molten",
   "attributes": ["Position", "Color", "UV0"],
   "samplers": [{ "name": "Sampler0" }],
@@ -33,6 +33,12 @@
       "count": 4,
       "values": [1.0, 1.0, 1.0, 1.0]
     },
-    { "name": "GameTime", "type": "float", "count": 1, "values": [0.0] }
+    { "name": "GameTime", "type": "float", "count": 1, "values": [0.0] },
+    { "name": "UseTexture", "type": "int", "count": 1, "values": [1] },
+    { "name": "SpaceMode", "type": "int", "count": 1, "values": [-1] },
+    { "name": "Scale", "type": "float", "count": 1, "values": [1.0] },
+    { "name": "Intensity", "type": "float", "count": 1, "values": [1.0] },
+    { "name": "Speed", "type": "float", "count": 1, "values": [1.0] },
+    { "name": "CameraPos", "type": "float", "count": 3, "values": [0.0, 0.0, 0.0] }
   ]
 }

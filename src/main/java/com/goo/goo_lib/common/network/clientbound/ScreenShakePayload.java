@@ -40,7 +40,7 @@ public record ScreenShakePayload(
                 instance.motionBlur,
                 instance.maxX, instance.maxY,
                 instance.maxPitch, instance.maxYaw, instance.maxRoll,
-                instance.sourcePos.toVector3f(), instance.radius
+                instance.sourcePos != null ? instance.sourcePos.toVector3f() : null, instance.radius
         );
     }
 

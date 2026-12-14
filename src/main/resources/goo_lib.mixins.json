@@ -37,20 +37,31 @@
     "WanderingTraderMixin"
   ],
   "client": [
+    "AbstractWidgetMixin",
     "BakedGlyphMixin",
     "BiomeMixin",
+    "BlockEntityRenderDispatcherMixin",
+    "BlockRenderDispatcherMixin",
     "ChannelMixin",
     "ClientPacketListenerMixin",
     "CompositeRenderTypeAccessor",
     "CompositeStateAccessor",
+    "EmptyTextureStateShardAccessor",
+    "EntityRenderDispatcherMixin",
+    "GuiGraphicsMixin",
     "ItemInHandRendererMixin",
     "ItemRendererMixin",
     "LevelRendererMixin",
     "LocalPlayerMixin",
     "MinecraftMixin",
+    "ModelPartMixin",
+    "ParticleEngineMixin",
     "PlayerRendererMixin",
+    "ScreenMixin",
+    "SectionCompilerMixin",
     "SoundEngineMixin",
-    "StringRenderOutputMixin"
+    "StringRenderOutputMixin",
+    "TextureSheetParticleAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -1,14 +1,20 @@
 package com.goo.goo_lib.client.events;
 
+import com.goo.goo_lib.client.GooLibClient;
 import com.goo.goo_lib.client.particle.ComponentParticle;
 import com.goo.goo_lib.client.particle.TrailParticle;
 import com.goo.goo_lib.client.particle.gui.GuiParticleSystem;
 import com.goo.goo_lib.client.registry.GLParticles;
 import com.goo.goo_lib.client.registry.GLRenderTypes;
 import com.goo.goo_lib.client.render.OutlineColorRegistry;
-import com.goo.goo_lib.client.render.PostEffectRegistry;
+import com.goo.goo_lib.client.render.lightning.LightningRenderer;
+import com.goo.goo_lib.client.shader.api.RegisterGLShadersEvent;
+import com.goo.goo_lib.client.shader.runtime.ShaderManager;
+import com.goo.goo_lib.client.shader.runtime.ShaderTargetRegistry;
 import com.goo.goo_lib.common.GooLib;
 import com.goo.goo_lib.util.EffectMarkupParser;
+import com.goo.goo_lib.util.impactframe.ImpactFrameUtil;
+import com.goo.goo_lib.util.lightning.LightningUtil;
 import com.goo.goo_lib.util.screenshake.ScreenShakeUtil;
 import com.goo.goo_lib.util.screenshake.ShakeInstance;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -20,6 +26,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.*;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.NotNull;
 
 @EventBusSubscriber(modid = GooLib.MOD_ID, value = Dist.CLIENT)
@@ -39,8 +46,10 @@ public class ClientEvents {
                 }
             }
         }
-        PostEffectRegistry.processEffects(Minecraft.getInstance().getMainRenderTarget(), event.getStage());
-        PostEffectRegistry.blitEffects(event.getStage());
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+            LightningRenderer.render(event);
+        }
+        ShaderManager.onRenderLevelStage(event);
     }
 
     @SubscribeEvent
@@ -50,6 +59,18 @@ public class ClientEvents {
             event.setPitch(event.getPitch() + offsets.pitch());
             event.setYaw(event.getYaw() + offsets.yaw());
             event.setRoll(event.getRoll() + offsets.roll());
+        }
+        float impactRoll = ImpactFrameUtil.getCameraRollOffset();
+        if (impactRoll != 0.0F) {
+            event.setRoll(event.getRoll() + impactRoll);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onComputeFov(ViewportEvent.ComputeFov event) {
+        float fovOffset = ImpactFrameUtil.getFovOffset();
+        if (fovOffset != 0.0F) {
+            event.setFOV(event.getFOV() + fovOffset);
         }
     }
 
@@ -66,7 +87,14 @@ public class ClientEvents {
                 GLRenderTypes.clearCaches();
                 OutlineColorRegistry.clear();
                 EffectMarkupParser.clearCache();
-                PostEffectRegistry.onInitializeOutline(resourceManager);
+                if (GooLibClient.isClientSetupComplete()) {
+                    ShaderTargetRegistry.clearRegistrations();
+                    NeoForge.EVENT_BUS.post(new RegisterGLShadersEvent());
+                }
+                ShaderManager.onResourceReload(resourceManager);
+//              ShaderShowcase.registerAll();
+
+
             }
         });
     }
@@ -76,6 +104,8 @@ public class ClientEvents {
         if (ScreenShakeUtil.shouldScreenShake()) {
             ScreenShakeUtil.clientTick();
         }
+        ImpactFrameUtil.clientTick();
+        LightningUtil.clientTick();
         GuiParticleSystem.getInstance().tick();
     }
 
@@ -88,7 +118,7 @@ public class ClientEvents {
     // ── GUI pipelines: clear input targets at start of each frame ─────────
     @SubscribeEvent
     public static void onPreRenderGui(RenderGuiEvent.Pre event) {
-        PostEffectRegistry.dispatchPreGui();
+        ShaderManager.dispatchPreGui();
     }
 
     // ── GUI pipelines: process + blit after HUD renders ──────────────────
@@ -96,25 +126,24 @@ public class ClientEvents {
     @SubscribeEvent
     public static void onPostRenderGui(RenderGuiEvent.Post event) {
         if (Minecraft.getInstance().screen != null) return;
+        var guiGraphics = event.getGuiGraphics();
+
         GuiParticleSystem.getInstance().render(
-                event.getGuiGraphics(),
+                guiGraphics,
                 Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false));
 
-
-        PostEffectRegistry.dispatchPostGui();
+        ShaderManager.dispatchPostGui();
     }
 
 
     @SubscribeEvent
     public static void onPostRenderScreen(ScreenEvent.Render.Post event) {
-        if (event.getScreen().isPauseScreen()) return;
+        if (!event.getScreen().isPauseScreen()) {
+            GuiParticleSystem.getInstance().render(
+                    event.getGuiGraphics(),
+                    Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false));
+        }
 
-        GuiParticleSystem.getInstance().render(
-                event.getGuiGraphics(),
-                Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false));
-
-        PostEffectRegistry.dispatchPostGui();
+        ShaderManager.dispatchPostGui();
     }
-
-
 }

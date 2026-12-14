@@ -11,6 +11,10 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class ItemStackMixin {
     @ModifyReturnValue(method = "getHoverName", at = @At("RETURN"))
     private Component onGetHoverName(Component originalName) {
-        return EffectMarkupParser.parseCached(originalName.getString());
+        String raw = originalName.getString();
+        if (raw.indexOf('<') < 0 && raw.indexOf('§') < 0) {
+            return originalName;
+        }
+        return EffectMarkupParser.parseCached(raw);
     }
 }

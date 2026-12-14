@@ -1,12 +1,20 @@
 package com.goo.goo_lib.mixin;
 
-import com.goo.goo_lib.client.render.PostEffectRegistry;
+import com.goo.goo_lib.client.shader.runtime.RenderContext;
+import com.goo.goo_lib.client.shader.runtime.ShaderManager;
+import com.goo.goo_lib.client.shader.runtime.ShaderTargetRegistry;
+import com.goo.goo_lib.client.shader.runtime.WorldBlockShaderCache;
+import com.goo.goo_lib.util.lightning.LightningUtil;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,22 +29,37 @@ public class LevelRendererMixin {
     @Final
     private Minecraft minecraft;
 
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-    /**
-     * The following code was adapted from <a href="https://github.com/AlexModGuy/Citadel/blob/1.21/src/main/java/com/github/alexthe666/citadel/mixin/client/LevelRendererMixin.java">Citadel</a>, thank you!
-     */
-
-    @Inject(method = "initOutline",
-            at = @At("TAIL"))
+    @Inject(method = "initOutline", at = @At("TAIL"))
     private void onInitOutline(CallbackInfo ci) {
-        PostEffectRegistry.onInitializeOutline(this.minecraft.getResourceManager());
+        ShaderManager.onResourceReload(this.minecraft.getResourceManager());
     }
 
-    @Inject(method = "resize",
-            at = @At("TAIL"))
+    @Inject(method = "resize", at = @At("TAIL"))
     private void onResize(int x, int y, CallbackInfo ci) {
-        PostEffectRegistry.resize(x, y);
+        ShaderManager.resize(x, y);
+    }
+
+    @Inject(method = "setLevel", at = @At("HEAD"))
+    private void onSetLevel(@Nullable ClientLevel level, CallbackInfo ci) {
+        WorldBlockShaderCache.clearWorldBlocks();
+        LightningUtil.clear();
+    }
+
+    @Inject(method = "setBlockDirty(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;)V", at = @At("TAIL"))
+    private void onSetBlockDirty(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
+        if (ShaderTargetRegistry.hasAnyBlockRegistrations()) {
+            WorldBlockShaderCache.onBlockChanged(pos, newState);
+        }
+    }
+
+    @Inject(method = "renderLevel", at = @At("HEAD"))
+    private void onRenderLevelStart(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f frustumMatrix, Matrix4f projectionMatrix, CallbackInfo ci) {
+        RenderContext.beginWorld();
+    }
+
+    @Inject(method = "renderLevel", at = @At("RETURN"))
+    private void onRenderLevelEnd(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f frustumMatrix, Matrix4f projectionMatrix, CallbackInfo ci) {
+        RenderContext.endWorld();
     }
 
     @Inject(method = "renderLevel",
@@ -46,12 +69,6 @@ public class LevelRendererMixin {
                     shift = At.Shift.BEFORE
             ))
     private void onRenderLevelBeforeEntities(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f frustumMatrix, Matrix4f projectionMatrix, CallbackInfo ci) {
-        PostEffectRegistry.clearAndBindWrite(this.minecraft.getMainRenderTarget());
+        ShaderManager.onFrameStart(this.minecraft.getMainRenderTarget());
     }
-
-
-
-
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 }

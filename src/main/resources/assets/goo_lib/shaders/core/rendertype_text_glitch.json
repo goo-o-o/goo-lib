@@ -1,7 +1,7 @@
 {
   "vertex": "goo_lib:rendertype_text_glitch",
   "fragment": "goo_lib:rendertype_text_glitch",
-  "attributes": ["Position", "Color", "UV0", "UV2"],
+  "attributes": ["Position", "UV0", "Color"],
   "samplers": [
     { "name": "Sampler0" }
   ],
@@ -9,6 +9,9 @@
     { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] },
     { "name": "ProjMat",      "type": "matrix4x4", "count": 16, "values": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] },
     { "name": "ColorModulator", "type": "float", "count": 4, "values": [1, 1, 1, 1] },
-    { "name": "GameTime", "type": "float", "count": 1, "values": [0.0] }
+    { "name": "GameTime", "type": "float", "count": 1, "values": [0.0] },
+    { "name": "UseTexture", "type": "int", "count": 1, "values": [1] },
+    { "name": "Intensity", "type": "float", "count": 1, "values": [1.0] },
+    { "name": "Speed", "type": "float", "count": 1, "values": [1.0] }
   ]
 }
