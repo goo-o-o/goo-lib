@@ -6,10 +6,15 @@ import com.goo.goo_lib.common.ServerPayloadHandler;
 import com.goo.goo_lib.common.network.clientbound.DisplayItemActivationPayload;
 import com.goo.goo_lib.common.network.clientbound.ImpactFramePayload;
 import com.goo.goo_lib.common.network.clientbound.LightningPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsBodyDespawnPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsBodySpawnPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsBodySyncPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsDebugTogglePayload;
 import com.goo.goo_lib.common.network.clientbound.ResetEnvironmentColorPayload;
 import com.goo.goo_lib.common.network.clientbound.ScreenShakePayload;
 import com.goo.goo_lib.common.network.clientbound.SetEnvironmentColorPayload;
 import com.goo.goo_lib.common.network.serverbound.DamageEntityPayload;
+import com.goo.goo_lib.common.network.serverbound.PhysicsGrabActionPayload;
 import com.goo.goo_lib.common.network.serverbound.SetItemStackInSlotPayload;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -64,6 +69,31 @@ public class GLPayloads {
                 DamageEntityPayload.TYPE,
                 DamageEntityPayload.STREAM_CODEC,
                 ServerPayloadHandler::handle
+        );
+        registrar.playToServer(
+                PhysicsGrabActionPayload.TYPE,
+                PhysicsGrabActionPayload.STREAM_CODEC,
+                ServerPayloadHandler::handle
+        );
+        registrar.playToClient(
+                PhysicsBodySpawnPayload.TYPE,
+                PhysicsBodySpawnPayload.STREAM_CODEC,
+                ClientPayloadHandler::handle
+        );
+        registrar.playToClient(
+                PhysicsBodyDespawnPayload.TYPE,
+                PhysicsBodyDespawnPayload.STREAM_CODEC,
+                ClientPayloadHandler::handle
+        );
+        registrar.playToClient(
+                PhysicsBodySyncPayload.TYPE,
+                PhysicsBodySyncPayload.STREAM_CODEC,
+                ClientPayloadHandler::handle
+        );
+        registrar.playToClient(
+                PhysicsDebugTogglePayload.TYPE,
+                PhysicsDebugTogglePayload.STREAM_CODEC,
+                ClientPayloadHandler::handle
         );
     }
 

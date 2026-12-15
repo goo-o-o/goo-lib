@@ -1,16 +1,26 @@
 package com.goo.goo_lib.mixin;
 
+import com.goo.goo_lib.client.physics.ClientPhysicsMirror;
+import com.goo.goo_lib.common.CommonConfig;
 import com.goo.goo_lib.common.event.custom.EventResult;
 import com.goo.goo_lib.common.event.custom.PlayerSwimEvent;
+import com.goo.goo_lib.common.physics.PhysicsWorld;
+import com.goo.goo_lib.common.physics.PhysicsWorldManager;
+import com.goo.goo_lib.common.physics.api.PhysicsBody;
+import com.goo.goo_lib.common.physics.collision.OrientedShapeCollider;
+import com.goo.goo_lib.common.physics.entity.PhysicsEntity;
 import com.goo.goo_lib.common.registry.GLAttachments;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,6 +28,8 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin {
@@ -197,5 +209,71 @@ public abstract class EntityMixin {
 
     // endregion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+    @Inject(method = "move", at = @At("TAIL"))
+    private void goo_lib$resolveOrientedPhysicsBodies(MoverType type, Vec3 movement, CallbackInfo ci) {
+        Entity self = (Entity) (Object) this;
+        if (self.noPhysics || self instanceof PhysicsEntity || !CommonConfig.ENABLE_ENTITY_COLLISION.get()) {
+            return;
+        }
+        Level level = self.level();
+        boolean groundedOnPhysics = false;
+
+        for (int iter = 0; iter < 3; iter++) {
+            AABB entityBox = self.getBoundingBox();
+            AABB queryBox = entityBox.inflate(0.05);
+            boolean movedThisIter = false;
+
+            if (level.isClientSide()) {
+                List<ClientPhysicsMirror.MirroredBody> bodies = ClientPhysicsMirror.getCollidableBodies(queryBox);
+                if (bodies.isEmpty()) break;
+                for (ClientPhysicsMirror.MirroredBody body : bodies) {
+                    Vec3 mtv = OrientedShapeCollider.resolve(self.getBoundingBox(), body.getCurrentPos(), body.getCurrentRot(), body.shape);
+                    if (mtv != null && mtv.lengthSqr() > 1e-10) {
+                        self.setPos(self.getX() + mtv.x, self.getY() + mtv.y, self.getZ() + mtv.z);
+                        movedThisIter = true;
+                        double len = mtv.length();
+                        if (mtv.y > 0.0 && (mtv.y / len) >= 0.7071) {
+                            groundedOnPhysics = true;
+                        } else if (mtv.y < 0.0 && self.getDeltaMovement().y > 0.0) {
+                            Vec3 vel = self.getDeltaMovement();
+                            self.setDeltaMovement(vel.x, 0.0, vel.z);
+                        }
+                    }
+                }
+            } else {
+                PhysicsWorld world = PhysicsWorldManager.get(level);
+                if (world == null) break;
+                List<PhysicsBody> bodies = world.getCollidableBodies(queryBox);
+                if (bodies.isEmpty()) break;
+                for (PhysicsBody body : bodies) {
+                    Vec3 mtv = OrientedShapeCollider.resolve(self.getBoundingBox(), body.getPosition(), body.getRotation(), body.getConfig().shape());
+                    if (mtv != null && mtv.lengthSqr() > 1e-10) {
+                        self.setPos(self.getX() + mtv.x, self.getY() + mtv.y, self.getZ() + mtv.z);
+                        movedThisIter = true;
+                        double len = mtv.length();
+                        if (mtv.y > 0.0 && (mtv.y / len) >= 0.7071) {
+                            groundedOnPhysics = true;
+                        } else if (mtv.y < 0.0 && self.getDeltaMovement().y > 0.0) {
+                            Vec3 vel = self.getDeltaMovement();
+                            self.setDeltaMovement(vel.x, 0.0, vel.z);
+                        }
+                    }
+                }
+            }
+
+            if (!movedThisIter) {
+                break;
+            }
+        }
+
+        if (groundedOnPhysics) {
+            self.setOnGround(true);
+            self.resetFallDistance();
+            Vec3 vel = self.getDeltaMovement();
+            if (vel.y < 0.0) {
+                self.setDeltaMovement(vel.x, 0.0, vel.z);
+            }
+        }
+    }
 
 }

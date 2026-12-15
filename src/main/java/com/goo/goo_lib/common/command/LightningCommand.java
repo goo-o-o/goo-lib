@@ -45,7 +45,7 @@ import java.util.Locale;
  * <h3>Examples</h3>
  * <ul>
  *   <li>{@code /lightning burst Dev custom {style:"static_spark",burst_count:10,burst_radius:4.5f,duration_ticks:8,fade_out_ticks:4,bloom_intensity:0.85f}}</li>
- *   <li>{@code /lightning point ~ ~1 ~ ~8 ~2 ~ custom {core_color:"#FFFFFF",outer_color:"#FF3366",thickness:0.12f,erraticness:0.45f,branching:0.5f,duration_ticks:14,fade_out_ticks:6,bloom_intensity:0.9f}}</li>
+ *   <li>{@code /lightning point ~ ~1 ~ ~8 ~2 ~ custom {render_mode:"3d",core_color:"#FFFFFF",outer_color:"#38D6FF",core_ratio:0.55f,thickness:0.09f,duration_ticks:14,fade_out_ticks:6,bloom_intensity:0.85f}}</li>
  *   <li>{@code /lightning chain @e[type=!player,limit=5,sort=nearest] preset electric_blue 12 4 0.8}</li>
  * </ul>
  *
@@ -68,7 +68,7 @@ public class LightningCommand {
     private static final SuggestionProvider<CommandSourceStack> CUSTOM_SNBT_SUGGESTIONS = (ctx, builder) ->
             SharedSuggestionProvider.suggest(List.of(
                     "{style:\"electric_blue\",thickness:0.12f,jaggedness:0.45f,branching:0.5f,duration_ticks:12,fade_out_ticks:6,bloom_intensity:0.85f}",
-                    "{core_color:\"#000000\",outer_color:\"#FF0000\",blend_mode:\"translucent\",core_ratio:0.8f,thickness:0.1f,burst_count:10,burst_radius:5.0f,duration_ticks:12,fade_out_ticks:5,bloom_intensity:0.85f}",
+                    "{render_mode:\"3d\",core_color:\"#000000\",outer_color:\"#FF0000\",blend_mode:\"translucent\",core_ratio:0.65f,thickness:0.09f,burst_count:10,burst_radius:5.0f,duration_ticks:12,fade_out_ticks:5,bloom_intensity:0.85f}",
                     "{style:\"static_spark\",burst_count:12,burst_radius:4.0f,duration_ticks:8,fade_out_ticks:4,lifetime_jitter:0.35f,thickness_jitter:0.3f,bloom_intensity:0.75f}"
             ), builder);
 

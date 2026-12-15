@@ -4,6 +4,7 @@ package com.goo.goo_lib.common;
 import com.goo.goo_lib.client.registry.GLParticles;
 import com.goo.goo_lib.common.registry.GLAttachments;
 import com.goo.goo_lib.common.registry.GLAttributes;
+import com.goo.goo_lib.common.registry.GLEntities;
 import com.goo.goo_lib.common.registry.TextEffects;
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
@@ -22,6 +23,7 @@ public class GooLib {
     public GooLib(IEventBus modEventBus, ModContainer modContainer) {
         GLAttributes.ATTRIBUTES.register(modEventBus);
         GLAttachments.ATTACHMENT_TYPES.register(modEventBus);
+        GLEntities.ENTITY_TYPES.register(modEventBus);
         GLParticles.PARTICLE_TYPES.register(modEventBus);
         TextEffects.init(modEventBus);
         modContainer.registerConfig(ModConfig.Type.COMMON, CommonConfig.SPEC);

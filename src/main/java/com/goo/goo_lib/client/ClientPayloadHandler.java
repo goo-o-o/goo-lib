@@ -1,8 +1,14 @@
 package com.goo.goo_lib.client;
 
+import com.goo.goo_lib.client.physics.ClientPhysicsMirror;
+import com.goo.goo_lib.client.physics.PhysicsDebugRenderer;
 import com.goo.goo_lib.common.network.clientbound.DisplayItemActivationPayload;
 import com.goo.goo_lib.common.network.clientbound.ImpactFramePayload;
 import com.goo.goo_lib.common.network.clientbound.LightningPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsBodyDespawnPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsBodySpawnPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsBodySyncPayload;
+import com.goo.goo_lib.common.network.clientbound.PhysicsDebugTogglePayload;
 import com.goo.goo_lib.common.network.clientbound.ResetEnvironmentColorPayload;
 import com.goo.goo_lib.common.network.clientbound.ScreenShakePayload;
 import com.goo.goo_lib.common.network.clientbound.SetEnvironmentColorPayload;
@@ -126,6 +132,30 @@ public class ClientPayloadHandler {
                     }
                 }
             });
+        }
+    }
+
+    public static void handle(final PhysicsBodySpawnPayload packet, final IPayloadContext context) {
+        if (context.flow().isClientbound()) {
+            context.enqueueWork(() -> ClientPhysicsMirror.handleSpawn(packet.entries()));
+        }
+    }
+
+    public static void handle(final PhysicsBodyDespawnPayload packet, final IPayloadContext context) {
+        if (context.flow().isClientbound()) {
+            context.enqueueWork(() -> ClientPhysicsMirror.handleDespawn(packet.bodyIds()));
+        }
+    }
+
+    public static void handle(final PhysicsBodySyncPayload packet, final IPayloadContext context) {
+        if (context.flow().isClientbound()) {
+            context.enqueueWork(() -> ClientPhysicsMirror.handleSync(packet.entries()));
+        }
+    }
+
+    public static void handle(final PhysicsDebugTogglePayload packet, final IPayloadContext context) {
+        if (context.flow().isClientbound()) {
+            context.enqueueWork(() -> PhysicsDebugRenderer.setEnabled(packet.enabled()));
         }
     }
 }

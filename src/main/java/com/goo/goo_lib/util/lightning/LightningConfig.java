@@ -70,6 +70,7 @@ import java.util.Locale;
  *
  * <p><b>Bloom &amp; Shader</b>
  * <ul>
+ *   <li>{@code render_mode} ({@link LightningRenderMode}, default {@code "billboard_2d"}) — {@code "2d"}/{@code "billboard_2d"} (camera-facing analytical ribbon) or {@code "3d"}/{@code "cuboid_3d"} (continuous 3D square tube with inverted-hull outline)</li>
  *   <li>{@code bloom_enabled} (boolean, default {@code true}) — enables HDR bloom pass</li>
  *   <li>{@code bloom_intensity} (float, default {@code 0.70}) — normalized HDR bloom intensity</li>
  *   <li>{@code bloom_spread} (float, default {@code 1.0}) — bloom spread multiplier</li>
@@ -89,6 +90,15 @@ public class LightningConfig {
                 } catch (IllegalArgumentException e) {
                     return DataResult.error(() -> "Unknown fade_mode: " + str);
                 }
+            },
+            mode -> mode.name().toLowerCase(Locale.ROOT)
+    );
+
+    private static final Codec<LightningRenderMode> RENDER_MODE_CODEC = Codec.STRING.comapFlatMap(
+            str -> switch (str.toLowerCase(Locale.ROOT)) {
+                case "2d", "billboard_2d" -> DataResult.success(LightningRenderMode.BILLBOARD_2D);
+                case "3d", "cuboid_3d" -> DataResult.success(LightningRenderMode.CUBOID_3D);
+                default -> DataResult.error(() -> "Unknown render_mode: " + str);
             },
             mode -> mode.name().toLowerCase(Locale.ROOT)
     );
@@ -165,8 +175,9 @@ public class LightningConfig {
     public static final Codec<LightningConfig> CODEC = RecordCodecBuilder.create(inst -> inst.group(
             GeometryPart.MAP_CODEC.forGetter(GeometryPart::from),
             RenderAndBurstPart.MAP_CODEC.forGetter(RenderAndBurstPart::from),
-            Codec.BOOL.optionalFieldOf("additive", true).forGetter(LightningConfig::isAdditive)
-    ).apply(inst, (g, r, additive) -> LightningConfig.builder()
+            Codec.BOOL.optionalFieldOf("additive", true).forGetter(LightningConfig::isAdditive),
+            RENDER_MODE_CODEC.optionalFieldOf("render_mode", LightningRenderMode.BILLBOARD_2D).forGetter(LightningConfig::getRenderMode)
+    ).apply(inst, (g, r, additive, renderMode) -> LightningConfig.builder()
             .coreColor(g.coreColor())
             .outerColor(g.outerColor())
             .thickness(g.thickness())
@@ -196,6 +207,7 @@ public class LightningConfig {
             .edgeSharpness(r.edgeSharpness())
             .coreRatio(r.coreRatio())
             .additive(additive)
+            .renderMode(renderMode)
             .build()));
 
     /** Inner core RGB color (24-bit {@code 0xRRGGBB} or ARGB). */
@@ -262,6 +274,8 @@ public class LightningConfig {
     @Builder.Default private final float coreRatio = 0.42F;
     /** Whether the core pass uses additive blending ({@code true}) or translucent alpha blending ({@code false}, for dark/black cores). */
     @Builder.Default private final boolean additive = true;
+    /** Geometry rendering mode ({@link LightningRenderMode#BILLBOARD_2D} or {@link LightningRenderMode#CUBOID_3D}). */
+    @Builder.Default private final LightningRenderMode renderMode = LightningRenderMode.BILLBOARD_2D;
 
     /**
      * Creates a {@link LightningConfig} initialized from a {@link LightningStyle} preset.
@@ -372,6 +386,11 @@ public class LightningConfig {
         else if (tag.contains("blend_mode", Tag.TAG_STRING)) {
             String mode = tag.getString("blend_mode").toLowerCase(Locale.ROOT);
             builder.additive(!"translucent".equals(mode));
+        }
+        if (tag.contains("render_mode", Tag.TAG_STRING)) {
+            var res = RENDER_MODE_CODEC.parse(NbtOps.INSTANCE, tag.get("render_mode"));
+            if (res.error().isPresent()) return DataResult.error(() -> res.error().get().message());
+            res.result().ifPresent(builder::renderMode);
         }
 
         return DataResult.success(builder.build());

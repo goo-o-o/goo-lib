@@ -1,7 +1,9 @@
 package com.goo.goo_lib.common;
 
 import com.goo.goo_lib.common.network.serverbound.DamageEntityPayload;
+import com.goo.goo_lib.common.network.serverbound.PhysicsGrabActionPayload;
 import com.goo.goo_lib.common.network.serverbound.SetItemStackInSlotPayload;
+import com.goo.goo_lib.common.physics.PhysicsWorldManager;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -40,6 +42,12 @@ public class ServerPayloadHandler {
 
                 target.hurt(source, payload.amount());
             }
+        }
+    }
+
+    public static void handle(final PhysicsGrabActionPayload payload, IPayloadContext context) {
+        if (context.flow().isServerbound() && context.player() instanceof ServerPlayer player) {
+            context.enqueueWork(() -> PhysicsWorldManager.handleGrabAction(player, payload.action()));
         }
     }
 }
